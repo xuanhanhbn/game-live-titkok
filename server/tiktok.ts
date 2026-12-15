@@ -1,4 +1,5 @@
 import { ControlEvent, TikTokLiveConnection, WebcastEvent } from 'tiktok-live-connector';
+import { giftEffect } from '../src/game/config.ts';
 import type { ConnStatus, GameEvent, Viewer } from '../src/shared/protocol.ts';
 
 interface Listener {
@@ -175,6 +176,11 @@ export class TikTokSource {
         this.streaks.set(key, repeat);
       }
     }
+    console.log(
+      `[gift] ${user.name} tặng "${giftName}" (id ${d.giftId}, ${coins} xu) x${count}` +
+        (gift.type === 1 ? ` [chuỗi ${repeat}${d.repeatEnd ? ', kết thúc' : ''}]` : '') +
+        ` → hiệu ứng: ${giftEffect(giftName, coins)}`,
+    );
     if (count > 0) this.emit({ type: 'gift', user, giftName, coins, count });
   }
 }

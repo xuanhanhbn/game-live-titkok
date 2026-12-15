@@ -50,6 +50,9 @@ export const CONFIG = {
   maxStrikesPerGift: 8,
   maxUltimatesPerGift: 4,
 
+  /** The voice host reads the crowd (joins, comments, follows) at most this often. */
+  voiceCrowdGapMs: 7000,
+
   units: {
     bot: { hp: 40, dmg: 6, speed: 42, range: 6, radius: 12, cooldownMs: 900 },
     soldier: { hp: 70, dmg: 9, speed: 46, range: 8, radius: 16, cooldownMs: 800 },
@@ -83,3 +86,14 @@ export const LAYOUT = {
 } as const;
 
 export const FONT = '"Segoe UI", "Helvetica Neue", Arial, sans-serif';
+
+/** Which effect a gift triggers: an override by exact name wins, otherwise its coin price. */
+export function giftEffect(name: string, coins: number): GiftEffect {
+  const forced = CONFIG.giftOverrides[name];
+  if (forced) return forced;
+  const t = CONFIG.giftTiers;
+  if (coins >= t.ultimate) return 'ultimate';
+  if (coins >= t.artillery) return 'artillery';
+  if (coins >= t.giant) return 'giant';
+  return 'strong';
+}

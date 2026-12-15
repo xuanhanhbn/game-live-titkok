@@ -10,6 +10,7 @@ import {
   type ServerMessage,
 } from '../src/shared/protocol.ts';
 import { TikTokSource } from './tiktok.ts';
+import { mountVoice } from './voice.ts';
 
 try {
   process.loadEnvFile();
@@ -21,7 +22,7 @@ const PORT = Number(process.env.PORT ?? 3001);
 const AVATAR_HOSTS = /(^|\.)(tiktokcdn(-[a-z]+)?\.com|ibyteimg\.com|byteimg\.com|muscdn\.com)$/i;
 
 const app = express();
-app.use(express.json({ limit: '32kb' }));
+app.use(express.json({ limit: '128kb' }));
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
@@ -85,6 +86,8 @@ app.post('/api/command', (req, res) => {
   broadcast({ kind: 'command', command });
   res.json({ ok: true });
 });
+
+mountVoice(app);
 
 // TikTok's CDN does not send CORS headers, so the game loads avatars through here.
 app.get('/api/avatar', async (req, res) => {

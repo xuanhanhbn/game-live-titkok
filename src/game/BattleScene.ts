@@ -5,6 +5,7 @@ import { Sfx } from './audio.ts';
 import { AvatarCache } from './avatars.ts';
 import {
   CONFIG,
+  giftEffect,
   FONT,
   GAME_H,
   GAME_W,
@@ -15,6 +16,8 @@ import {
   type Team,
   type UnitKind,
 } from './config.ts';
+import { Host } from './Host.ts';
+import { LINES, Narrator, fill, fixedLines, pick } from './narrator.ts';
 import { createAnimations, playFx, preloadSprites } from './sprites.ts';
 import { makeTextures } from './textures.ts';
 import { Unit, truncate } from './Unit.ts';
@@ -98,6 +101,25 @@ export class BattleScene extends Phaser.Scene {
   private bannerQueue: (() => void)[] = [];
   private bannerBusy = false;
 
+  // Voice host
+  private readonly voice = new Narrator();
+  private host!: Host;
+  private nextHowToAt = 0;
+  private lastCommentAt = 0;
+  private quietSaid = false;
+  private comebackSaid: PerTeam<boolean> = { red: false, blue: false };
+  private lastSecondsSaid = false;
+  private nextBattleTalkAt = 0;
+  private nextBaseHitTalkAt = 0;
+  private halfSaid: PerTeam<boolean> = { red: false, blue: false };
+  private lastLeader: Team | null = null;
+  // Crowd events are batched: with hundreds of viewers only a few names are read aloud.
+  private joinBuf: PerTeam<string[]> = { red: [], blue: [] };
+  private chatBuf: { name: string; text: string }[] = [];
+  private thankBuf: { name: string; kind: 'follow' | 'share' }[] = [];
+  private giftBuf: { name: string; gift: string }[] = [];
+  private nextCrowdTalkAt = 0;
+
   constructor() {
     super('battle');
   }
@@ -112,6 +134,10 @@ export class BattleScene extends Phaser.Scene {
     this.avatars = new AvatarCache(this, (userId, key) => {
       for (const u of this.units) if (u.ownerId === userId && !u.dead) u.setAvatar(key);
     });
+    this.voice.warm(fixedLines());
+    this.host = new Host(this, 632, 1140).setDepth(D.hud + 1);
+    this.voice.onStart = (text, mood) => this.host.speak(text, mood);
+    this.voice.onEnd = () => this.host.quiet();
     this.drawField();
     this.drawHud();
     this.startRound();
@@ -165,6 +191,12 @@ export class BattleScene extends Phaser.Scene {
         if (now - (this.lastComment.get(ev.user.id) ?? -Infinity) < CONFIG.commentCooldownMs) return;
         this.lastComment.set(ev.user.id, now);
         this.spawnFor(ev.user, team, 'soldier');
+        this.lastCommentAt = now;
+        this.quietSaid = false;
+        if (!parseTeam(ev.text) && ev.text.trim().length >= 2) {
+          this.chatBuf.push({ name: ev.user.name, text: ev.text });
+          if (this.chatBuf.length > 30) this.chatBuf.shift();
+        }
         break;
       }
       case 'like': {
@@ -180,6 +212,7 @@ export class BattleScene extends Phaser.Scene {
         const team = this.teamOf(ev.user);
         this.spawnFor(ev.user, team, 'elite');
         this.pushFeed(`➕ ${ev.user.name} follow → lính tinh nhuệ`);
+        this.thankBuf.push({ name: ev.user.name, kind: 'follow' });
         break;
       }
       case 'share': {
@@ -188,6 +221,7 @@ export class BattleScene extends Phaser.Scene {
         const team = this.teamOf(ev.user);
         this.spawnFor(ev.user, team, 'elite');
         this.pushFeed(`🔗 ${ev.user.name} share → lính tinh nhuệ`);
+        this.thankBuf.push({ name: ev.user.name, kind: 'share' });
         break;
       }
       case 'gift':
@@ -214,6 +248,7 @@ export class BattleScene extends Phaser.Scene {
     this.teams.set(user.id, team);
     this.members[team]++;
     if (picked) {
+      this.joinBuf[team].push(user.name);
       this.pushFeed(`${team === 'red' ? '🔴' : '🔵'} ${user.name} vào phe ${TEAM[team].name}${this.phase === 'intermission' ? ' (ván sau)' : ''}`);
     }
     return team;
@@ -281,13 +316,7 @@ export class BattleScene extends Phaser.Scene {
   // ===========================================================================
 
   private giftEffect(name: string, coins: number): GiftEffect {
-    const forced = CONFIG.giftOverrides[name];
-    if (forced) return forced;
-    const t = CONFIG.giftTiers;
-    if (coins >= t.ultimate) return 'ultimate';
-    if (coins >= t.artillery) return 'artillery';
-    if (coins >= t.giant) return 'giant';
-    return 'strong';
+    return giftEffect(name, coins);
   }
 
   private applyGift(ev: Extract<GameEvent, { type: 'gift' }>): void {
@@ -302,6 +331,14 @@ export class BattleScene extends Phaser.Scene {
     this.refreshDonors();
 
     this.pushFeed(`🎁 ${ev.user.name}: ${ev.giftName} x${ev.count} → ${EFFECT_LABEL[effect](n)}`);
+    // Instant pre-generated hype for the effect, then a short live "thank you {name}".
+    const name = speakName(ev.user.name);
+    if (effect !== 'strong') {
+      this.voice.say(pick(LINES.hype[effect]), 'high');
+      this.voice.say(fill(pick(LINES.giftThanks), { name }), 'high', 'cheer');
+    } else {
+      this.giftBuf.push({ name: ev.user.name, gift: ev.count > 1 ? `${ev.count} ${ev.giftName}` : ev.giftName });
+    }
     if (effect !== 'strong' || ev.coins * ev.count >= 10) {
       this.showBanner(ev.user, team, `tặng ${ev.giftName} x${ev.count}`, EFFECT_LABEL[effect](n) + (boosted ? '  ⚡x2' : ''));
     }
@@ -421,6 +458,7 @@ export class BattleScene extends Phaser.Scene {
     this.rageUntil[team] = this.time.now + CONFIG.rageMs;
     this.sfx.rage();
     this.pushFeed(`🔥 Phe ${TEAM[team].name} CUỒNG NỘ nhờ thả tim!`);
+    this.voice.say(fill(pick(LINES.rage), { team: TEAM[team].name }));
     this.floatText(GAME_W / 2, team === 'red' ? 340 : 900, `🔥 ${TEAM[team].name} CUỒNG NỘ!`, TEAM[team].css, 44);
   }
 
@@ -429,6 +467,7 @@ export class BattleScene extends Phaser.Scene {
   // ===========================================================================
 
   update(time: number, delta: number): void {
+    this.host.tick(time, this.voice.level());
     if (this.phase === 'intermission') {
       const left = Math.max(0, Math.ceil((this.intermissionEndsAt - time) / 1000));
       this.overlayCountdown.setText(`Ván mới sau ${left}s`);
@@ -442,7 +481,96 @@ export class BattleScene extends Phaser.Scene {
     const left = Math.max(0, this.roundEndsAt - time);
     this.timerText.setText(formatTime(left)).setColor(left < 30_000 ? '#ff6b6b' : '#ffffff');
     this.refreshHud();
+    this.hostTick(time, left);
     if (left <= 0) this.endRound(this.leader());
+  }
+
+  /**
+   * Speaks for the crowd at most once every few seconds and only when the host is free:
+   * a big wave of joins becomes one pre-generated line, otherwise one name or one comment
+   * is picked from what arrived since the last time. Everything else is dropped.
+   */
+  private crowdTalk(time: number): void {
+    if (time < this.nextCrowdTalkAt || this.voice.busy()) return;
+    this.nextCrowdTalkAt = time + CONFIG.voiceCrowdGapMs;
+
+    const joins = this.joinBuf.red.length + this.joinBuf.blue.length;
+    const thanks = this.thankBuf;
+    const chat = this.chatBuf;
+    const joinBuf = this.joinBuf;
+    this.joinBuf = { red: [], blue: [] };
+    this.thankBuf = [];
+    this.chatBuf = [];
+
+    const gifts = this.giftBuf;
+    this.giftBuf = [];
+
+    if (gifts.length >= 3) {
+      this.voice.say(pick(LINES.giftWave), 'normal', 'cheer');
+    } else if (gifts.length) {
+      const g = gifts[0];
+      this.voice.say(fill(pick(LINES.giftSmall), { name: speakName(g.name), gift: g.gift }), 'normal', 'cheer');
+    } else if (joins >= 3) {
+      const team: Team = joinBuf.red.length >= joinBuf.blue.length ? 'red' : 'blue';
+      this.voice.say(fill(pick(LINES.joinWave), { team: TEAM[team].name }), 'normal');
+    } else if (thanks.length) {
+      const t = pick(thanks);
+      if (thanks.length >= 3) this.voice.say(pick(LINES.thanksWave), 'normal', 'cheer');
+      else this.voice.say(fill(pick(t.kind === 'follow' ? LINES.follow : LINES.share), { name: speakName(t.name) }), 'normal', 'cheer');
+    } else if (chat.length) {
+      // Prefer a meaningful message over "haha"/"gg".
+      const good = chat.filter((c) => c.text.trim().length >= 6);
+      const c = pick(good.length ? good : chat);
+      this.voice.say(fill(pick(LINES.comment), { name: speakName(c.name), text: c.text.slice(0, 80) }), 'low');
+    } else if (joins > 0) {
+      const team: Team = joinBuf.red.length ? 'red' : 'blue';
+      this.voice.say(fill(pick(LINES.join), { name: speakName(joinBuf[team][0]), team: TEAM[team].name }), 'low');
+    }
+  }
+
+  /** Spoken guidance and colour commentary that is not tied to one viewer event. */
+  private hostTick(time: number, left: number): void {
+    for (const t of ['red', 'blue'] as const) {
+      if (!this.comebackSaid[t] && this.isComeback(t)) {
+        this.comebackSaid[t] = true;
+        this.voice.say(fill(pick(LINES.comeback), { team: TEAM[t].name }), 'high', 'worried');
+      }
+    }
+    if (!this.lastSecondsSaid && left <= 30_000) {
+      this.lastSecondsSaid = true;
+      this.voice.say(pick(LINES.lastSeconds), 'high');
+    }
+    for (const t of ['red', 'blue'] as const) {
+      if (!this.halfSaid[t] && this.baseHp[t] <= CONFIG.baseMaxHp / 2) {
+        this.halfSaid[t] = true;
+        this.voice.say(fill(pick(LINES.baseHalf), { team: TEAM[t].name }), 'high', 'worried');
+      }
+    }
+    // Lead changes only count once the gap is meaningful, so a see-saw does not spam.
+    const gap = Math.abs(this.baseHp.red - this.baseHp.blue);
+    const lead = gap > CONFIG.baseMaxHp * 0.05 ? this.leader() : this.lastLeader;
+    if (lead && lead !== this.lastLeader) {
+      if (this.lastLeader) this.voice.say(fill(pick(LINES.leadChange), { team: TEAM[lead].name }), 'high');
+      this.lastLeader = lead;
+    }
+    this.crowdTalk(time);
+    // Colour commentary on the fighting every so often.
+    if (time >= this.nextBattleTalkAt) {
+      this.nextBattleTalkAt = time + 14_000 + Math.random() * 8_000;
+      const count = { red: 0, blue: 0 };
+      for (const u of this.units) if (!u.dead) count[u.team]++;
+      const big = count.red > count.blue * 1.6 ? 'red' : count.blue > count.red * 1.6 ? 'blue' : null;
+      if (big && count[big] >= 8) this.voice.say(fill(pick(LINES.push), { team: TEAM[big].name }));
+      else if (count.red + count.blue >= 10) this.voice.say(pick(LINES.clash));
+    }
+    if (!this.quietSaid && time - this.lastCommentAt > 40_000) {
+      this.quietSaid = true;
+      this.voice.say(pick(LINES.quiet));
+    }
+    if (time >= this.nextHowToAt) {
+      this.nextHowToAt = time + 75_000;
+      this.voice.say(pick(LINES.howTo));
+    }
   }
 
   private simulate(time: number, dt: number): void {
@@ -544,6 +672,11 @@ export class BattleScene extends Phaser.Scene {
     castle.setTintFill(0xffffff);
     this.time.delayedCall(70, () => castle.clearTint());
     this.sfx.baseHit();
+    const now = this.time.now;
+    if (now >= this.nextBaseHitTalkAt && this.baseHp[team] > 0) {
+      this.nextBaseHitTalkAt = now + 25_000;
+      this.voice.say(fill(pick(LINES.baseHit), { team: TEAM[team].name }), 'normal', 'worried');
+    }
     if (this.baseHp[team] <= 0) this.endRound(other(team));
   }
 
@@ -568,6 +701,16 @@ export class BattleScene extends Phaser.Scene {
     this.overlay?.setVisible(false);
     this.refreshDonors();
     this.scoreText?.setText(this.scoreLine());
+    this.comebackSaid = { red: false, blue: false };
+    this.lastSecondsSaid = false;
+    this.halfSaid = { red: false, blue: false };
+    this.lastLeader = null;
+    this.nextBattleTalkAt = this.time.now + 20_000;
+    this.chatBuf = [];
+    this.thankBuf = [];
+    this.lastCommentAt = this.time.now;
+    this.nextHowToAt = this.time.now + 45_000;
+    this.voice.say(fill(pick(LINES.roundStart), { n: this.round }), 'high');
 
     const queued = this.queued;
     this.queued = [];
@@ -580,9 +723,11 @@ export class BattleScene extends Phaser.Scene {
     this.intermissionEndsAt = this.time.now + CONFIG.intermissionSeconds * 1000;
     if (winner) this.wins[winner]++;
     this.sfx.win();
+    this.voice.say(winner ? fill(pick(LINES.roundEnd), { team: TEAM[winner].name }) : pick(LINES.draw), 'high', 'cheer');
 
     const top = [...this.donors.values()].sort((a, b) => b.coins - a.coins).slice(0, 3);
     const medals = ['🥇', '🥈', '🥉'];
+    if (top[0]) this.voice.say(fill(pick(LINES.topDonor), { name: speakName(top[0].name) }), 'high', 'cheer');
     const lines = top.length
       ? ['🏆 VINH DANH NGƯỜI TẶNG QUÀ', '', ...top.map((d, i) => `${medals[i]} ${truncate(d.name, 16)} (${TEAM[d.team].name}) — ${d.coins} xu`)]
       : ['Ván này chưa có ai tặng quà…', 'Ván sau là cơ hội của bạn! 🎁'];
@@ -674,8 +819,8 @@ export class BattleScene extends Phaser.Scene {
         .setOrigin(0.5),
     );
 
-    this.feedText = hud(this.add.text(20, 1088, '', { ...text(17), lineSpacing: 6, wordWrap: { width: 420 } }));
-    this.donorText = hud(this.add.text(470, 1088, '', { ...text(17, '#ffd166'), lineSpacing: 6 }));
+    this.feedText = hud(this.add.text(20, 1088, '', { ...text(17), lineSpacing: 6, wordWrap: { width: 300 } }));
+    this.donorText = hud(this.add.text(330, 1088, '', { ...text(17, '#ffd166'), lineSpacing: 6 }));
     this.connText = hud(this.add.text(GAME_W - 12, GAME_H - 8, '', text(13, '#aaaaaa', false)).setOrigin(1, 1));
 
     this.warningText = this.add.text(0, 0, '', { ...text(22), align: 'center' }).setOrigin(0.5);
@@ -803,6 +948,12 @@ export class BattleScene extends Phaser.Scene {
     const t = this.add.text(x, y, s, text(size, color)).setOrigin(0.5).setDepth(D.banner - 1);
     this.tweens.add({ targets: t, y: y - 50, alpha: 0, duration: 900, onComplete: () => t.destroy() });
   }
+}
+
+/** Display names are often full of symbols; read only the letters and digits. */
+function speakName(name: string): string {
+  const s = name.replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 24);
+  return s || 'bạn';
 }
 
 function parseTeam(comment: string): Team | null {
