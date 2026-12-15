@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bảng điều khiển — Đại chiến Đỏ – Xanh</title>
+    <style>
+      :root { color-scheme: dark; --bg: #12141c; --card: #1c1f2b; --line: #2e3344; --muted: #9aa3b8; --red: #ff4757; --blue: #3d8bff; --ok: #7bed9f; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: #eef1f8; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+      main { max-width: 900px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px; }
+      h1 { font-size: 22px; margin: 0; }
+      h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+      section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .row + .row { margin-top: 10px; }
+      input, select, button { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: #0f1118; color: inherit; padding: 8px 12px; }
+      input { min-width: 0; flex: 1 1 200px; }
+      button { cursor: pointer; background: #262b3b; }
+      button:hover { background: #313852; }
+      button.primary { background: #2d6cdf; border-color: #2d6cdf; }
+      button.danger { background: #8b1e2d; border-color: #8b1e2d; }
+      button.gift { background: #3a2f12; border-color: #6b5520; }
+      #status { font-weight: 600; }
+      #status[data-state="connected"] { color: var(--ok); }
+      #status[data-state="reconnecting"], #status[data-state="connecting"] { color: #ffd166; }
+      .muted { color: var(--muted); font-size: 13px; }
+      #log { height: 220px; overflow: auto; font: 13px/1.5 ui-monospace, Menlo, monospace; background: #0f1118; border-radius: 8px; padding: 8px 10px; margin: 0; }
+      a { color: #8ab4ff; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>🎮 Bảng điều khiển — Đại chiến Đỏ – Xanh</h1>
+
+      <section>
+        <h2>Kết nối TikTok LIVE</h2>
+        <form id="connect-form" class="row">
+          <input id="username" placeholder="username đang live, ví dụ @tenkenh" autocomplete="off" />
+          <button class="primary" type="submit">Kết nối</button>
+          <button class="danger" type="button" id="disconnect">Ngắt</button>
+        </form>
+        <p class="row"><span>Trạng thái:</span> <span id="status" data-state="idle">…</span></p>
+        <p class="muted">Game: <a href="/" target="_blank">mở màn hình game</a> (dùng link này làm Browser Source trong OBS / LIVE Studio, kích thước 720 × 1280).</p>
+      </section>
+
+      <section>
+        <h2>Giả lập người xem</h2>
+        <div class="row">
+          <input id="viewer" placeholder="Tên người xem (để trống = tên ngẫu nhiên)" />
+          <select id="team">
+            <option value="">Phe: tự xếp</option>
+            <option value="1">Phe ĐỎ (comment "1")</option>
+            <option value="2">Phe XANH (comment "2")</option>
+          </select>
+        </div>
+        <div class="row">
+          <button data-act="comment">💬 Comment</button>
+          <button data-act="like">❤️ Thả 30 tim</button>
+          <button data-act="follow">➕ Follow</button>
+          <button data-act="share">🔗 Share</button>
+        </div>
+        <div class="row">
+          <button class="gift" data-gift="Hoa hồng" data-coins="1">🌹 1 xu</button>
+          <button class="gift" data-gift="Kem" data-coins="5">🍦 5 xu</button>
+          <button class="gift" data-gift="Nhẫn" data-coins="10">💍 10 xu</button>
+          <button class="gift" data-gift="Tim lửa" data-coins="30">🔥 30 xu</button>
+          <button class="gift" data-gift="Mũ" data-coins="99">🎩 99 xu</button>
+          <button class="gift" data-gift="Vương miện" data-coins="100">👑 100 xu</button>
+          <button class="gift" data-gift="Sư tử" data-coins="500">🦁 500 xu</button>
+        </div>
+        <div class="row">
+          <label class="muted">Số lượng quà <input id="gift-count" type="number" min="1" max="999" value="1" style="width:90px;flex:none" /></label>
+        </div>
+      </section>
+
+      <section>
+        <h2>Test tải</h2>
+        <div class="row">
+          <button data-burst="comments">💬 30 comment ngẫu nhiên</button>
+          <button data-burst="gifts">🎁 Mưa quà nhỏ (15 quà)</button>
+          <button data-burst="crowd">👥 200 comment (test giật)</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Điều khiển ván</h2>
+        <div class="row">
+          <button data-cmd="endRound">⏹ Kết thúc ván ngay</button>
+          <button data-cmd="newRound">▶️ Bắt đầu ván mới</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Sự kiện nhận được</h2>
+        <pre id="log"></pre>
+      </section>
+    </main>
+    <script type="module" src="/src/admin/admin.ts"></script>
+  </body>
+</html>

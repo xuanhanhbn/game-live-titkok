@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Đại chiến Đỏ – Xanh</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+      #game { width: 100%; height: 100%; }
+      #sound-hint {
+        position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+        padding: 8px 14px; border-radius: 999px; background: rgba(0, 0, 0, 0.75);
+        color: #fff; font: 600 14px system-ui, sans-serif; pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="sound-hint">🔊 Bấm vào màn hình để bật âm thanh</div>
+    <script type="module" src="/src/game/main.ts"></script>
+  </body>
+</html>
