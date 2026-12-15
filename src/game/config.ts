@@ -21,7 +21,7 @@ export interface UnitStats {
 export const CONFIG = {
   roundSeconds: 240,
   intermissionSeconds: 15,
-  baseMaxHp: 3000,
+  baseMaxHp: 10000,
 
   /** Beyond this many units on one side, new units merge into existing ones instead. */
   maxUnitsPerTeam: 60,
